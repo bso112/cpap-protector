@@ -1,14 +1,10 @@
-//
-//  cpap_protectorApp.swift
-//  cpap-protector
-//
-//  Created by byeon on 3/7/26.
-//
-
 import SwiftUI
 
 @main
 struct cpap_protectorApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             ContentView()

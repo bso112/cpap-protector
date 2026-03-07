@@ -1,21 +1,41 @@
-//
-//  ContentView.swift
-//  cpap-protector
-//
-//  Created by byeon on 3/7/26.
-//
-
 import SwiftUI
 
 struct ContentView: View {
+    @State private var monitoringViewModel = MonitoringViewModel()
+    @State private var settingsViewModel = SettingsViewModel()
+    @State private var onboardingViewModel = OnboardingViewModel()
+    @State private var showOnboarding: Bool
+
+    init() {
+        let completed = UserDefaults.standard.bool(forKey: Constants.UserDefaultsKeys.hasCompletedOnboarding)
+        _showOnboarding = State(initialValue: !completed)
+    }
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        NavigationStack {
+            MonitoringView(viewModel: monitoringViewModel)
+                .navigationTitle("CPAP Guard")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            SettingsView(viewModel: settingsViewModel) { config in
+                                monitoringViewModel.configuration = config
+                            }
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                    }
+                }
         }
-        .padding()
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView(viewModel: onboardingViewModel) {
+                showOnboarding = false
+            }
+            .interactiveDismissDisabled()
+        }
+        .onAppear {
+            monitoringViewModel.configuration = settingsViewModel.configuration
+        }
     }
 }
 
