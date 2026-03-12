@@ -5,10 +5,18 @@ final class AudioStreamAnalyzer {
     private let audioEngine = AVAudioEngine()
     private var analyzer: SNAudioStreamAnalyzer?
     private let analysisQueue = DispatchQueue(label: "com.cpap-protector.analysis")
-    private var isRunning = false
+    private(set) var isRunning = false
+
+    var isEngineRunning: Bool {
+        audioEngine.isRunning
+    }
 
     func start(with classifier: SnoringClassifier) throws {
-        guard !isRunning else { return }
+        // 이미 실제로 동작 중이면 스킵
+        if isRunning && audioEngine.isRunning { return }
+
+        // 이전 상태 정리 후 재시작
+        cleanUp()
 
         let inputNode = audioEngine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
@@ -35,12 +43,17 @@ final class AudioStreamAnalyzer {
     }
 
     func stop() {
-        guard isRunning else { return }
-        audioEngine.inputNode.removeTap(onBus: 0)
+        cleanUp()
+        Log.audio.info("Audio stream analyzer stopped")
+    }
+
+    private func cleanUp() {
+        if isRunning {
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
         audioEngine.stop()
         analyzer?.removeAllRequests()
         analyzer = nil
         isRunning = false
-        Log.audio.info("Audio stream analyzer stopped")
     }
 }

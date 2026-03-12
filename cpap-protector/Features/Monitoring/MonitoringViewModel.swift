@@ -13,6 +13,8 @@ final class MonitoringViewModel {
     private let streamAnalyzer = AudioStreamAnalyzer()
     private var classifier: SnoringClassifier?
     private var interruptionObserver: (any NSObjectProtocol)?
+    private var foregroundObserver: (any NSObjectProtocol)?
+    private var backgroundObserver: (any NSObjectProtocol)?
     private var timer: Timer?
 
     var configuration: AlarmConfiguration {
@@ -32,6 +34,12 @@ final class MonitoringViewModel {
                     self?.handleDetection(detection)
                 }
             }
+            classifier?.onError = { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.state == .monitoring else { return }
+                    Log.audio.info("Classification error detected, will recover on foreground return")
+                }
+            }
 
             try streamAnalyzer.start(with: classifier!)
 
@@ -46,6 +54,7 @@ final class MonitoringViewModel {
 
             startSessionTimer()
             observeInterruptions()
+            observeAppLifecycle()
 
             Log.audio.info("Monitoring started")
         } catch {
@@ -62,6 +71,14 @@ final class MonitoringViewModel {
         if let observer = interruptionObserver {
             NotificationCenter.default.removeObserver(observer)
             interruptionObserver = nil
+        }
+        if let observer = foregroundObserver {
+            NotificationCenter.default.removeObserver(observer)
+            foregroundObserver = nil
+        }
+        if let observer = backgroundObserver {
+            NotificationCenter.default.removeObserver(observer)
+            backgroundObserver = nil
         }
 
         timer?.invalidate()
@@ -99,17 +116,72 @@ final class MonitoringViewModel {
         }
     }
 
+    private func restartPipeline() {
+        do {
+            try audioSessionManager.configure()
+
+            // 항상 새로 생성 — 백그라운드 CoreML 에러 후 기존 classifier 상태가 망가질 수 있음
+            classifier = SnoringClassifier(threshold: configuration.sensitivityThreshold)
+            classifier?.onDetection = { [weak self] detection in
+                DispatchQueue.main.async {
+                    self?.handleDetection(detection)
+                }
+            }
+            classifier?.onError = { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.state == .monitoring else { return }
+                    Log.audio.info("Classification error detected, will recover on foreground return")
+                }
+            }
+
+            try streamAnalyzer.start(with: classifier!)
+            Log.audio.info("Pipeline restarted successfully")
+        } catch {
+            Log.audio.error("Failed to restart pipeline: \(error)")
+        }
+    }
+
+    private func observeAppLifecycle() {
+        // 백그라운드 진입 시 분석기 중단 — CoreML GPU 에러 원천 차단
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.state == .monitoring || self.state == .alarming else { return }
+            Log.audio.info("App entering background, stopping analyzer to prevent GPU error")
+            self.streamAnalyzer.stop()
+            self.classifier = nil
+        }
+
+        // 포그라운드 복귀 시 파이프라인 재시작
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.state == .monitoring || self.state == .alarming else { return }
+            Log.audio.info("App returning to foreground, restarting pipeline")
+            self.restartPipeline()
+        }
+    }
+
     private func observeInterruptions() {
-        interruptionObserver = audioSessionManager.addInterruptionObserver { [weak self] type in
+        interruptionObserver = audioSessionManager.addInterruptionObserver { [weak self] event in
             DispatchQueue.main.async {
-                switch type {
+                switch event.type {
                 case .began:
                     self?.streamAnalyzer.stop()
                     self?.state = .paused
                     Log.audio.info("Audio interrupted - paused")
                 case .ended:
-                    self?.startMonitoring()
-                    Log.audio.info("Audio interruption ended - resuming")
+                    if event.shouldResume {
+                        self?.restartPipeline()
+                        self?.state = .monitoring
+                        Log.audio.info("Audio interruption ended - resuming")
+                    } else {
+                        Log.audio.info("Audio interruption ended - system advised not to resume")
+                    }
                 @unknown default:
                     break
                 }

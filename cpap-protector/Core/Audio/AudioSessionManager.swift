@@ -22,7 +22,12 @@ final class AudioSessionManager {
         }
     }
 
-    func addInterruptionObserver(_ handler: @escaping @Sendable (AVAudioSession.InterruptionType) -> Void) -> any NSObjectProtocol {
+    struct InterruptionEvent: Sendable {
+        let type: AVAudioSession.InterruptionType
+        let shouldResume: Bool
+    }
+
+    func addInterruptionObserver(_ handler: @escaping @Sendable (InterruptionEvent) -> Void) -> any NSObjectProtocol {
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: session,
@@ -30,7 +35,15 @@ final class AudioSessionManager {
         ) { notification in
             guard let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
-            handler(type)
+
+            var shouldResume = true
+            if type == .ended,
+               let optionsValue = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt {
+                let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+                shouldResume = options.contains(.shouldResume)
+            }
+
+            handler(InterruptionEvent(type: type, shouldResume: shouldResume))
         }
     }
 }

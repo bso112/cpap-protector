@@ -2,6 +2,7 @@ import SoundAnalysis
 
 nonisolated final class SnoringClassifier: NSObject, SNResultsObserving {
     nonisolated(unsafe) var onDetection: (@Sendable (SnoringDetection) -> Void)?
+    nonisolated(unsafe) var onError: (@Sendable (Error) -> Void)?
 
     private let threshold: Double
 
@@ -33,6 +34,7 @@ nonisolated final class SnoringClassifier: NSObject, SNResultsObserving {
 
     func request(_ request: SNRequest, didFailWithError error: Error) {
         Log.detection.error("Classification error: \(error)")
+        onError?(error)
     }
 
     func requestDidComplete(_ request: SNRequest) {
