@@ -16,6 +16,7 @@ final class MonitoringViewModel {
     private var foregroundObserver: (any NSObjectProtocol)?
     private var backgroundObserver: (any NSObjectProtocol)?
     private var timer: Timer?
+    private var lastAlarmDismissedAt: Date?
 
     var configuration: AlarmConfiguration {
         get { alarmController.configuration }
@@ -95,6 +96,7 @@ final class MonitoringViewModel {
 
     func dismissAlarm() {
         alarmController.dismissAlarm()
+        lastAlarmDismissedAt = Date()
         state = .monitoring
         Log.alarm.info("Alarm dismissed, resuming monitoring")
     }
@@ -104,6 +106,12 @@ final class MonitoringViewModel {
         session?.detectionCount += 1
 
         guard state == .monitoring else { return }
+
+        // 알람 해제 직후 쿨다운 (5초) — 버퍼에 남은 감지 결과로 즉시 재알람 방지
+        if let dismissedAt = lastAlarmDismissedAt,
+           Date().timeIntervalSince(dismissedAt) < Constants.Detection.alarmCooldown {
+            return
+        }
 
         state = .alarming
         alarmController.triggerAlarm()

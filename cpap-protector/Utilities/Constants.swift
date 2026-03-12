@@ -11,6 +11,7 @@ nonisolated enum Constants {
         static let minThreshold: Double = 0.5
         static let maxThreshold: Double = 0.9
         static let thresholdStep: Double = 0.05
+        static let alarmCooldown: TimeInterval = 5.0
     }
 
     enum Haptic {
